@@ -962,3 +962,329 @@ def create_all_descriptive_figures(
         save_path=(out_dir / "categorical_platforms.png") if out_dir else None,
     )
     return figures
+
+
+# ===========================================================================
+# Hipotez Testleri İçin Teorik Dağılım Grafikleri
+# ===========================================================================
+# Bu bölüm her hipotez testi için ilgili teorik eğriyi (t_sd veya standart normal Z) çizer:
+#   - Seçili α için taralı ret bölgesi ve kritik değer çizgileri,
+#   - Hesaplanan test istatistiği (t_hesap / z_hesap) için dikey çizgi,
+#   - p-değerine karşılık gelen alan (ret bölgesinden ayırt edilsin diye ayrı renk + tarama).
+# Kritik değer ve p-değeri hesapları ``src/manual_tests.py`` ile aynı fonksiyonlardan gelir;
+# böylece grafik, tablo ve arayüz her zaman aynı sayıları gösterir.
+
+from typing import Any  # noqa: E402
+
+from matplotlib.patches import Patch  # noqa: E402
+from scipy import stats as _stats  # noqa: E402
+
+from src.manual_tests import (  # noqa: E402
+    DECISION_FAIL_TO_REJECT_TR,
+    DECISION_REJECT_TR,
+    TAIL_LABELS_TR,
+    compute_critical_values,
+    compute_p_value,
+    normalize_tail,
+)
+
+COLOR_CURVE: str = "#1E293B"
+COLOR_REJECTION: str = "#DC2626"
+COLOR_P_AREA: str = "#2563EB"
+COLOR_STATISTIC: str = "#0F172A"
+COLOR_CRITICAL: str = "#B91C1C"
+
+DistKind = Literal["t", "z"]
+
+
+def _theoretical_distribution(dist_type: str, df: float | None) -> Any:
+    kind = str(dist_type).strip().lower()
+    if kind == "t":
+        if df is None:
+            raise ValueError("t dağılımı için serbestlik derecesi (df) gereklidir.")
+        return _stats.t(df)
+    if kind in {"z", "norm", "normal"}:
+        return _stats.norm(0.0, 1.0)
+    raise ValueError(f"Geçersiz dist_type={dist_type!r}. 't' veya 'z' olmalıdır.")
+
+
+def _tail_masks(x: np.ndarray, tail: str, bounds: tuple[float, ...]) -> np.ndarray:
+    """Verilen sınır(lar)a göre kuyruk bölgesindeki x noktaları için mantıksal maske üretir.
+
+    Çift yönlü testte ``bounds = (alt, üst)``, tek yönlü testte ``bounds = (sınır,)``.
+    """
+    if tail == "two-sided":
+        return (x <= bounds[0]) | (x >= bounds[-1])
+    if tail == "greater":
+        return x >= bounds[0]
+    return x <= bounds[0]
+
+
+def plot_hypothesis_distribution(
+    dist_type: DistKind,
+    df: float | None,
+    stat: float,
+    tail: str,
+    alpha: float = 0.05,
+    p_value: float | None = None,
+    *,
+    ax: Axes | None = None,
+    title: str | None = None,
+    show_p_area: bool = True,
+    show_info_box: bool = True,
+    save_path: str | Path | None = None,
+) -> Figure:
+    """Hipotez testinin teorik dağılım grafiğini çizer.
+
+    Args:
+        dist_type: ``"t"`` (Student t, ``df`` gerekli) veya ``"z"`` (standart normal).
+        df: Serbestlik derecesi (z için ``None``).
+        stat: Hesaplanan test istatistiği (t_hesap / z_hesap).
+        tail: ``"two-sided"``, ``"greater"`` veya ``"less"`` (Türkçe kısaltmalar da geçerli).
+        alpha: Ret bölgesinin çizileceği anlamlılık düzeyi.
+        p_value: ``None`` ise ``stat`` üzerinden hesaplanır.
+        ax: Var olan bir eksene çizmek için (ör. alt grafik); ``None`` ise yeni figür açılır.
+        title: Grafik başlığı; ``None`` ise otomatik üretilir.
+        show_p_area: p-değerine karşılık gelen alanı göster.
+        show_info_box: Sağ üstte istatistik / p / karar özet kutusunu göster.
+        save_path: Belirtilirse 300 DPI PNG olarak kaydeder.
+
+    Returns:
+        Çizimin yapıldığı ``Figure``.
+
+    Not:
+        Test istatistiği eksen sınırlarının çok dışındaysa (ör. t = -14) eğri okunaksız
+        hâle gelmesin diye eksen ±4.5 civarında tutulur; istatistik eksenin kenarında ok
+        ile işaretlenir ve gerçek değeri etiket üzerinde yazılır.
+    """
+    apply_plot_theme()
+    tail_norm = normalize_tail(tail)
+    kind = "t" if str(dist_type).strip().lower() == "t" else "z"
+    dist = _theoretical_distribution(kind, df)
+    critical_values = compute_critical_values(alpha, tail_norm, kind, df)
+    if p_value is None:
+        p_value = compute_p_value(stat, tail_norm, kind, df)
+
+    reject = (
+        abs(stat) >= critical_values[-1]
+        if tail_norm == "two-sided"
+        else (stat >= critical_values[0] if tail_norm == "greater" else stat <= critical_values[0])
+    )
+
+    # Eksen aralığı: kritik değerleri ve (makulse) istatistiği kapsasın
+    base_limit = max(4.0, max(abs(c) for c in critical_values) + 1.0)
+    stat_visible = abs(stat) <= base_limit + 2.0
+    x_limit = max(base_limit, abs(stat) + 0.6) if stat_visible else base_limit + 0.5
+    x = np.linspace(-x_limit, x_limit, 2000)
+    y = dist.pdf(x)
+
+    if ax is None:
+        fig, ax = plt.subplots(figsize=(10, 5.2))
+    else:
+        fig = ax.figure
+
+    ax.plot(x, y, color=COLOR_CURVE, linewidth=2.0, zorder=3)
+    ax.fill_between(x, 0, y, color="#E2E8F0", alpha=0.35, zorder=1, linewidth=0)
+
+    # Ret bölgesi
+    rejection_mask = _tail_masks(x, tail_norm, critical_values)
+    ax.fill_between(
+        x, 0, y, where=rejection_mask, color=COLOR_REJECTION, alpha=0.35,
+        zorder=2, linewidth=0, interpolate=True,
+    )
+
+    # p-değeri alanı (istatistiğin ötesindeki kuyruk/kuyruklar)
+    if show_p_area:
+        if tail_norm == "two-sided":
+            p_bounds: tuple[float, ...] = (-abs(stat), abs(stat))
+        else:
+            p_bounds = (stat,)
+        p_mask = _tail_masks(x, tail_norm, p_bounds)
+        if p_mask.any():
+            ax.fill_between(
+                x, 0, y, where=p_mask, facecolor="none", edgecolor=COLOR_P_AREA,
+                hatch="////", linewidth=0.0, zorder=2.5, interpolate=True,
+            )
+
+    # Kritik değer çizgileri ve etiketleri
+    y_max = float(y.max())
+    for c in critical_values:
+        ax.axvline(c, color=COLOR_CRITICAL, linestyle="--", linewidth=1.5, zorder=4)
+        ax.annotate(
+            f"{kind}_kritik = {c:.3f}",
+            xy=(c, y_max * 0.55),
+            xytext=(6 if c >= 0 else -6, 0),
+            textcoords="offset points",
+            ha="left" if c >= 0 else "right",
+            va="center",
+            fontsize=9,
+            color="#334155",
+            bbox={"boxstyle": "round,pad=0.2", "facecolor": "white", "edgecolor": "none", "alpha": 0.9},
+            zorder=6,
+        )
+
+    # Test istatistiği
+    stat_label = f"{kind}_hesap = {stat:.3f}"
+    if stat_visible:
+        ax.axvline(stat, color=COLOR_STATISTIC, linewidth=2.4, zorder=5)
+        # Etiket eğrinin merkezine doğru (iç tarafa) yazılır; kritik değer etiketleri dış tarafta kalır.
+        ax.annotate(
+            stat_label,
+            xy=(stat, y_max * 0.80),
+            xytext=(-6 if stat >= 0 else 6, 0),
+            textcoords="offset points",
+            ha="right" if stat >= 0 else "left",
+            va="center",
+            fontsize=9.5,
+            fontweight="bold",
+            color="#0F172A",
+            bbox={"boxstyle": "round,pad=0.2", "facecolor": "white", "edgecolor": "none", "alpha": 0.9},
+            zorder=6,
+        )
+    else:
+        edge = x_limit if stat > 0 else -x_limit
+        inner = edge - np.sign(stat) * 1.3
+        ax.annotate(
+            f"{stat_label}\n(eksen dışında)",
+            xy=(edge, y_max * 0.04),
+            xytext=(inner, y_max * 0.30),
+            ha="center",
+            va="center",
+            fontsize=9.5,
+            fontweight="bold",
+            color="#0F172A",
+            arrowprops={"arrowstyle": "-|>", "color": COLOR_STATISTIC, "linewidth": 2.0},
+            zorder=6,
+        )
+
+    # Eksenler, başlık ve gösterge
+    dist_label = f"t dağılımı (sd = {df:.2f})" if kind == "t" else "Standart normal dağılım (Z)"
+    ax.set_xlim(-x_limit, x_limit)
+    ax.set_ylim(0, y_max * 1.12)
+    ax.set_xlabel(f"{kind} değeri")
+    ax.set_ylabel("Olasılık yoğunluğu")
+    ax.set_title(
+        title or f"{dist_label} - {TAIL_LABELS_TR[tail_norm]}, α = {alpha:.2f}",
+        loc="left",
+        pad=22 if show_info_box else 6,
+    )
+
+    legend_handles = [
+        Patch(facecolor=COLOR_REJECTION, alpha=0.35, label=f"Ret bölgesi (α = {alpha:.2f})"),
+        plt.Line2D([0], [0], color=COLOR_CRITICAL, linestyle="--", linewidth=1.5, label="Kritik değer"),
+        plt.Line2D([0], [0], color=COLOR_STATISTIC, linewidth=2.4, label="Test istatistiği"),
+    ]
+    if show_p_area:
+        legend_handles.append(
+            Patch(facecolor="none", edgecolor=COLOR_P_AREA, hatch="////", label="p-değeri alanı")
+        )
+    ax.legend(handles=legend_handles, loc="upper left", frameon=True, framealpha=0.95)
+
+    if show_info_box:
+        decision = DECISION_REJECT_TR if reject else DECISION_FAIL_TO_REJECT_TR
+        p_text = f"{p_value:.4f}" if p_value >= 1e-4 else f"{p_value:.2e}"
+        # Özet, eğri / çizgilerle çakışmasın diye başlığın hemen altında tek satır olarak yazılır.
+        ax.text(
+            0.0,
+            1.015,
+            f"{kind}_hesap = {stat:.4f}   p = {p_text}   α = {alpha:.2f}   Karar: {decision}",
+            transform=ax.transAxes,
+            ha="left",
+            va="bottom",
+            fontsize=9.5,
+            fontweight="bold" if reject else "normal",
+            color="#0F172A",
+        )
+
+    ax.grid(axis="x", visible=False)
+    fig.tight_layout()
+    _save_figure(fig, save_path)
+    return fig
+
+
+def plot_test_result_distribution(
+    result: dict[str, Any],
+    alpha: float = 0.05,
+    *,
+    ax: Axes | None = None,
+    title: str | None = None,
+    save_path: str | Path | None = None,
+) -> Figure:
+    """``manual_tests`` sonuç sözlüğünden doğrudan teorik dağılım grafiği çizer."""
+    return plot_hypothesis_distribution(
+        result["distribution"],
+        result["df"],
+        result["statistic"],
+        result["tail"],
+        alpha=alpha,
+        p_value=result["p_value"],
+        ax=ax,
+        title=title or f"{result['test_label']} - α = {alpha:.2f}",
+        save_path=save_path,
+    )
+
+
+def plot_alpha_comparison(
+    result: dict[str, Any],
+    alphas: Sequence[float] = (0.01, 0.05, 0.10),
+    *,
+    save_path: str | Path | None = None,
+) -> Figure:
+    """Aynı test için α = 0.01 / 0.05 / 0.10 ret bölgelerini alt alta karşılaştırır.
+
+    α büyüdükçe ret bölgesinin genişlediğini ve kararın değişip değişmediğini tek figürde gösterir.
+    """
+    apply_plot_theme()
+    fig, axes = plt.subplots(len(alphas), 1, figsize=(10, 3.6 * len(alphas)), sharex=True)
+    axes_list = np.atleast_1d(axes)
+    for ax, alpha in zip(axes_list, alphas):
+        plot_hypothesis_distribution(
+            result["distribution"],
+            result["df"],
+            result["statistic"],
+            result["tail"],
+            alpha=alpha,
+            p_value=result["p_value"],
+            ax=ax,
+            title=f"α = {alpha:.2f}",
+        )
+    for ax in axes_list[:-1]:
+        ax.set_xlabel("")
+    fig.suptitle(f"{result['test_label']} - {TAIL_LABELS_TR[result['tail']]}")
+    fig.tight_layout()
+    _save_figure(fig, save_path)
+    return fig
+
+
+def create_all_hypothesis_figures(
+    results: dict[str, dict[str, Any]],
+    *,
+    alpha: float = 0.05,
+    save_dir: str | Path | None = None,
+    include_alpha_comparison: bool = True,
+) -> dict[str, Figure]:
+    """Tüm hipotez testleri için teorik dağılım (ve isteğe bağlı α karşılaştırma) grafiklerini üretir.
+
+    Args:
+        results: Anahtarı test adı olan sözlük. Değerler ``manual_tests`` sonuç sözlükleri
+            veya ``library_validation.run_all_validations`` çıktısı (``"manual"`` anahtarlı) olabilir.
+        alpha: Tekli grafiklerde kullanılacak anlamlılık düzeyi.
+        save_dir: Belirtilirse PNG dosyaları bu dizine kaydedilir.
+        include_alpha_comparison: ``True`` ise her test için 3 α'lı karşılaştırma figürü de üretir.
+    """
+    out_dir = Path(save_dir) if save_dir is not None else None
+    figures: dict[str, Figure] = {}
+    for idx, (key, value) in enumerate(results.items(), start=1):
+        result = value["manual"] if "manual" in value else value
+        alpha_tag = f"{int(round(alpha * 100)):02d}"
+        figures[f"hypothesis_{key}"] = plot_test_result_distribution(
+            result,
+            alpha=alpha,
+            save_path=(out_dir / f"hypothesis_{idx}_{key}_alpha{alpha_tag}.png") if out_dir else None,
+        )
+        if include_alpha_comparison:
+            figures[f"hypothesis_{key}_alpha_comparison"] = plot_alpha_comparison(
+                result,
+                save_path=(out_dir / f"hypothesis_{idx}_{key}_alpha_comparison.png") if out_dir else None,
+            )
+    return figures
