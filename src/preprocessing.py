@@ -27,6 +27,7 @@ import pandas as pd
 PROJECT_ROOT: Path = Path(__file__).resolve().parent.parent
 DEFAULT_RAW_PATH: Path = PROJECT_ROOT / "data" / "raw" / "steam_top_games_2026.csv"
 DEFAULT_PROCESSED_PATH: Path = PROJECT_ROOT / "data" / "processed" / "steam_cleaned.csv"
+DEFAULT_MIN_TOTAL_REVIEWS: int = 1000
 
 BOOL_COLUMNS: tuple[str, ...] = (
     "coming_soon",
@@ -182,19 +183,23 @@ def standardize_column_types(df: pd.DataFrame) -> pd.DataFrame:
 def clean_base_records(
     df: pd.DataFrame,
     *,
+    min_total_reviews: int | None = DEFAULT_MIN_TOTAL_REVIEWS,
     drop_zero_reviews: bool = False,
 ) -> tuple[pd.DataFrame, dict[str, int]]:
     """Tüm veri seti genelinde geçersiz/hatalı olan temel kayıtları eler.
 
     Not:
-        Metacritic puanı boş/0 olan kayıtlar veya (varsayılan olarak) inceleme toplamı 0 olan
-        kayıtlar burada silinmez; diğer hipotez testlerinde örneklem kaybı yaratmamak için
-        test bazlı filtre fonksiyonlarına bırakılır.
+        Metacritic puanı boş/0 olan kayıtlar burada silinmez; diğer hipotez testlerinde
+        örneklem kaybı yaratmamak için test bazlı filtre fonksiyonlarına bırakılır.
+        Varsayılan olarak ``total_reviews > 1000`` eşiği uygulanarak düşük inceleme sayılı
+        gürültülü kayıtlar temel temizlikte filtrelenir.
 
     Args:
         df: ``standardize_column_types`` ile tipleri düzenlenmiş ``pd.DataFrame``.
-        drop_zero_reviews: ``True`` ise inceleme toplamı 0 olan kayıtları temel temizlikte eler.
-            Varsayılan ``False`` değerinde bu filtre test bazlı yardımcılara bırakılır.
+        min_total_reviews: Kesin alt sınır (``total_reviews > min_total_reviews`` korunur).
+            Varsayılan ``1000``. ``None`` verilirse inceleme sayısı eşiği uygulanmaz.
+        drop_zero_reviews: ``min_total_reviews is None`` iken ``True`` verilirse yalnızca
+            inceleme toplamı 0 olan kayıtları eler.
 
     Returns:
         ``(temiz_df, elenme_nedenleri_sozlugu)`` ikilisi.
@@ -287,12 +292,20 @@ def clean_base_records(
         contradictory_free_mask = working["is_free"] & (working["price_usd"] > 0)
         _apply_exclusion("contradictory_free_with_positive_price", contradictory_free_mask)
 
-    # 7. İsteğe bağlı: İnceleme toplamı 0 olanlar (varsayılan olarak test bazlı filtreye bırakılır)
-    if drop_zero_reviews and {"positive_reviews", "negative_reviews"}.issubset(
-        working.columns
-    ):
-        zero_rev_mask = (working["positive_reviews"] + working["negative_reviews"]) <= 0
-        _apply_exclusion("zero_total_reviews", zero_rev_mask)
+    # 7. Satıştan kalkmış / fiyatı 0.00 olup is_free=False olan kayıtlar
+    if "is_free" in working.columns and "price_usd" in working.columns:
+        delisted_zero_price_mask = (~working["is_free"]) & (working["price_usd"] <= 0)
+        _apply_exclusion("delisted_non_free_zero_price", delisted_zero_price_mask)
+
+    # 8. Toplam inceleme sayısı eşiği (varsayılan: total_reviews > 1000)
+    if {"positive_reviews", "negative_reviews"}.issubset(working.columns):
+        total_rev = working["positive_reviews"] + working["negative_reviews"]
+        if min_total_reviews is not None:
+            low_rev_mask = total_rev <= min_total_reviews
+            _apply_exclusion(f"total_reviews_le_{min_total_reviews}", low_rev_mask)
+        elif drop_zero_reviews:
+            zero_rev_mask = total_rev <= 0
+            _apply_exclusion("zero_total_reviews", zero_rev_mask)
 
     # Temizlik sonrası tam sayı sütunlarını kesin int64 tipine dönüştür
     for col in INT_COLUMNS:
@@ -380,12 +393,23 @@ def add_derived_features(df: pd.DataFrame) -> pd.DataFrame:
     ).astype("int64")
     enriched["is_very_positive"] = is_vp
 
+    # has_dlc (dlc_count > 0 -> 1, aksi halde 0)
+    if "dlc_count" in enriched.columns:
+        dlc = pd.to_numeric(enriched["dlc_count"], errors="coerce").fillna(0)
+        enriched["has_dlc"] = (dlc > 0).astype("int64")
+
     return enriched
 
 
 def _ensure_derived_features(df: pd.DataFrame) -> pd.DataFrame:
     """Filtre fonksiyonları ham veri üzerinde çağrılırsa türetilmiş sütunları otomatik tamamlar."""
-    required = {"total_reviews", "user_review_score", "is_multiplayer", "is_very_positive"}
+    required = {
+        "total_reviews",
+        "user_review_score",
+        "is_multiplayer",
+        "is_very_positive",
+        "has_dlc",
+    }
     if not required.issubset(df.columns):
         return add_derived_features(standardize_column_types(df))
     return df
@@ -663,6 +687,10 @@ def load_cleaned_data(csv_path: str | Path | None = None) -> pd.DataFrame:
             .round()
             .astype("Int64")
         )
+    if "has_dlc" in typed.columns:
+        typed["has_dlc"] = pd.to_numeric(
+            typed["has_dlc"], errors="coerce"
+        ).astype("int64")
     return typed
 
 
@@ -725,6 +753,7 @@ def build_preprocessing_summary(
                 "user_review_score",
                 "is_multiplayer",
                 "is_very_positive",
+                "has_dlc",
             ],
             "user_review_score_mean": round(
                 float(valid_reviews_df["user_review_score"].mean()), 4
@@ -746,6 +775,7 @@ def preprocess_dataset(
     output_path: str | Path | None = None,
     *,
     save: bool = True,
+    min_total_reviews: int | None = DEFAULT_MIN_TOTAL_REVIEWS,
     drop_zero_reviews: bool = False,
 ) -> tuple[pd.DataFrame, dict[str, Any]]:
     """Ham veriyi okur, tipleri düzenler, temel temizlik ve özellik türetmeyi yapıp kaydeder.
@@ -754,7 +784,10 @@ def preprocess_dataset(
         raw_path: Ham CSV dosya yolu (varsayılan ``data/raw/steam_top_games_2026.csv``).
         output_path: Temiz CSV kayıt yolu (varsayılan ``data/processed/steam_cleaned.csv``).
         save: ``True`` ise temiz çıktıyı CSV olarak diske yazar.
-        drop_zero_reviews: ``True`` ise inceleme toplamı 0 olan kayıtları temel veri setinden siler.
+        min_total_reviews: Yalnızca ``total_reviews > min_total_reviews`` oyunları tutar
+            (varsayılan ``1000``). ``None`` ise eşik uygulanmaz.
+        drop_zero_reviews: ``min_total_reviews is None`` iken ``True`` ise yalnızca inceleme
+            toplamı 0 olan kayıtları siler.
 
     Returns:
         ``(cleaned_df, summary_dict)`` ikilisi.
@@ -769,7 +802,9 @@ def preprocess_dataset(
 
     typed_df = standardize_column_types(raw_df)
     cleaned_base_df, eliminated_by_reason = clean_base_records(
-        typed_df, drop_zero_reviews=drop_zero_reviews
+        typed_df,
+        min_total_reviews=min_total_reviews,
+        drop_zero_reviews=drop_zero_reviews,
     )
     cleaned_df = add_derived_features(cleaned_base_df)
 
@@ -790,6 +825,7 @@ def run_preprocessing(
     raw_path: str | Path | None = None,
     output_path: str | Path | None = None,
     *,
+    min_total_reviews: int | None = DEFAULT_MIN_TOTAL_REVIEWS,
     drop_zero_reviews: bool = False,
 ) -> dict[str, Any]:
     """Ön işleme hattını çalıştırır, ``steam_cleaned.csv`` dosyasını kaydeder ve özet sözlüğü döndürür."""
@@ -797,6 +833,7 @@ def run_preprocessing(
         raw_path=raw_path,
         output_path=output_path,
         save=True,
+        min_total_reviews=min_total_reviews,
         drop_zero_reviews=drop_zero_reviews,
     )
     return summary

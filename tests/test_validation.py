@@ -329,6 +329,24 @@ def test_project_tests_match_libraries_on_real_data() -> None:
     assert {"α = 0.01", "α = 0.05", "α = 0.10"} <= set(matrix.columns)
 
     # Örneklem büyüklükleri 100 gözlem şartını ve normal yaklaşım koşullarını sağlamalı
-    assert results["paired_t"]["manual"]["details"]["n"] >= 100
+    assert results["one_sample_t"]["manual"]["details"]["mu0"] == 76.0
+    assert results["one_sample_t"]["manual"]["tail"] == "greater"
+    assert results["one_sample_t"]["manual"]["details"]["n"] >= 100
+
+    assert results["one_proportion_z"]["manual"]["details"]["p0"] == 0.20
+    assert results["one_proportion_z"]["manual"]["tail"] == "less"
     assert results["one_proportion_z"]["assumptions"]["normal_approx_ok"]
+
+    assert results["independent_two_sample_t"]["manual"]["tail"] == "two-sided"
+    assert results["independent_two_sample_t"]["manual"]["details"]["equal_var"] is False
+
+    assert results["paired_t"]["manual"]["details"]["n"] >= 100
     assert results["two_proportion_z"]["assumptions"]["normal_approx_ok"]
+
+    # Alternatif grup/metrik seçenekleri de kütüphaneyle tam uyumlu olmalı
+    alt_results = run_all_validations(
+        independent_metric="user_review_score",
+        two_prop_group="is_free",
+    )
+    assert alt_results["independent_two_sample_t"]["all_match"]
+    assert alt_results["two_proportion_z"]["all_match"]

@@ -9,7 +9,7 @@ Arayüzden ekran görüntüsü almak yerine ``src/`` modüllerini doğrudan ça�
 Kullanım (proje kök dizininde):
     python scripts/export_assets.py
     python scripts/export_assets.py --alpha 0.10
-    python scripts/export_assets.py --mu0 18 --p0 0.15 --skip-descriptive
+    python scripts/export_assets.py --mu0 76 --p0 0.20 --skip-descriptive
 """
 
 from __future__ import annotations
@@ -197,11 +197,19 @@ def export_hypothesis(
     alpha: float,
     mu0: float,
     p0: float,
+    independent_metric: str,
+    two_prop_group: str,
     latex: bool,
 ) -> list[Path]:
     written: list[Path] = []
     print("Hipotez testleri ve kütüphane doğrulaması...")
-    results = run_all_validations(df, mu0_price=mu0, p0_free=p0)
+    results = run_all_validations(
+        df,
+        mu0_metacritic=mu0,
+        p0_free=p0,
+        independent_metric=independent_metric,
+        two_prop_group=two_prop_group,
+    )
 
     mismatched = [r["test_label"] for r in results.values() if not r["all_match"]]
     if mismatched:
@@ -235,8 +243,20 @@ def export_preprocessing_summary(tables_dir: Path) -> list[Path]:
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Rapor grafik ve tablolarını outputs/ altına üretir.")
     parser.add_argument("--alpha", type=float, default=0.05, help="Tekli dağılım grafiklerinde α (varsayılan 0.05)")
-    parser.add_argument("--mu0", type=float, default=20.0, help="Test 1: ücretli oyun fiyatı için μ0 (varsayılan 20)")
-    parser.add_argument("--p0", type=float, default=0.15, help="Test 2: ücretsiz oyun oranı için p0 (varsayılan 0.15)")
+    parser.add_argument("--mu0", type=float, default=76.0, help="Test 1: Metacritic puanı için μ0 (varsayılan 76)")
+    parser.add_argument("--p0", type=float, default=0.20, help="Test 2: ücretsiz oyun oranı için p0 (varsayılan 0.20)")
+    parser.add_argument(
+        "--independent-metric",
+        choices=("log_playtime", "user_review_score"),
+        default="log_playtime",
+        help="Test 3: bağımsız Welch t-testi metriği (varsayılan log_playtime)",
+    )
+    parser.add_argument(
+        "--two-prop-group",
+        choices=("has_dlc", "is_free"),
+        default="has_dlc",
+        help="Test 5: iki oran z-testi gruplama değişkeni (varsayılan has_dlc)",
+    )
     parser.add_argument("--figures-dir", type=Path, default=DEFAULT_FIGURES_DIR)
     parser.add_argument("--tables-dir", type=Path, default=DEFAULT_TABLES_DIR)
     parser.add_argument("--skip-descriptive", action="store_true", help="Betimsel tablo/grafikleri atla")
@@ -260,7 +280,15 @@ def main(argv: list[str] | None = None) -> int:
         written += export_descriptive(df, figures_dir, tables_dir, latex)
     if not args.skip_hypothesis:
         written += export_hypothesis(
-            df, figures_dir, tables_dir, alpha=args.alpha, mu0=args.mu0, p0=args.p0, latex=latex
+            df,
+            figures_dir,
+            tables_dir,
+            alpha=args.alpha,
+            mu0=args.mu0,
+            p0=args.p0,
+            independent_metric=args.independent_metric,
+            two_prop_group=args.two_prop_group,
+            latex=latex,
         )
 
     print(f"\n{len(written)} dosya yazıldı:")

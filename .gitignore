@@ -109,10 +109,12 @@ Desktop.ini
 *.synctex.gz
 
 # ---------------------------------------------------------------------------
-# Temporary files (generated data/outputs can be ignored if desired)
+# Temporary files & generated report outputs (keep empty directories via .gitkeep)
 # ---------------------------------------------------------------------------
 tmp/
 temp/
+outputs/figures/*
+!outputs/figures/.gitkeep
+outputs/tables/*
+!outputs/tables/.gitkeep
 # data/processed/*
-# outputs/figures/*
-# outputs/tables/*

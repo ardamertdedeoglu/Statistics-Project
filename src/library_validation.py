@@ -41,9 +41,9 @@ from src.manual_tests import (
 )
 from src.preprocessing import (
     filter_for_independent_groups_test,
-    filter_for_paid_price_test,
     filter_for_paired_metacritic_test,
     filter_for_proportion_test,
+    filter_valid_metacritic,
     load_cleaned_data,
 )
 
@@ -448,61 +448,102 @@ def validate_two_proportion_z(
 def build_test_inputs(
     df: pd.DataFrame,
     *,
-    mu0_price: float = 20.0,
-    p0_free: float = 0.15,
+    mu0_metacritic: float = 76.0,
+    p0_free: float = 0.20,
+    independent_metric: str = "log_playtime",
+    two_prop_group: str = "has_dlc",
     tails: dict[str, str] | None = None,
 ) -> dict[str, dict[str, Any]]:
     """Beş araştırma sorusunun test girdilerini ``preprocessing`` filtreleriyle hazırlar.
 
-    Varsayılan eşikler (μ0 = 20 $, p0 = 0.15) ve yönler proje rehberindeki senaryolardır;
-    ``scenarios.py`` netleştiğinde buradan parametre olarak verilebilir.
+    Varsayılan test senaryoları (``total_reviews > 1000`` temiz veri seti için dengeli
+    test istatistikleri ve α = 0.01 / 0.05 / 0.10 karar çeşitliliği verecek şekilde):
+    1. Tek örneklem t-testi (sağ kuyruk): Metacritic ortalaması 76'dan büyük mü?
+    2. Tek örneklem oran z-testi (sol kuyruk): Ücretsiz oyun oranı %20'den küçük mü?
+    3. Bağımsız iki örneklem Welch t-testi (çift yönlü): Ücretsiz vs. ücretli oyunların
+       ``log(playtime)`` (veya ``user_review_score``) ortalamaları farklı mı?
+    4. Bağımlı iki örneklem t-testi (çift yönlü): Aynı oyun için ``metacritic_score`` ile
+       ``user_review_score`` arasında fark var mı?
+    5. İki örneklem oran z-testi (çift yönlü): DLC içeren (``has_dlc``) oyunlarda yüksek
+       puanlı (≥ 80) oranı, DLC içermeyenlerden farklı mı? (isteğe bağlı ``is_free``)
 
     Döndürülen sözlük: ``{test_anahtarı: {"kwargs": ..., "n": ..., "description": ...}}``.
     """
     tail_map = {
-        "one_sample_t": "two-sided",
-        "one_proportion_z": "greater",
-        "independent_two_sample_t": "greater",
+        "one_sample_t": "greater",
+        "one_proportion_z": "less",
+        "independent_two_sample_t": "two-sided",
         "paired_t": "two-sided",
         "two_proportion_z": "two-sided",
     }
     if tails:
         tail_map.update({k: normalize_tail(v) for k, v in tails.items()})
 
-    # 1. Ücretli oyunların fiyatı
-    paid = filter_for_paid_price_test(df)
+    # 1. Metacritic puanı > 76 mı? (tek yönlü, sağ kuyruk)
+    metacritic = filter_valid_metacritic(df)
 
-    # 2. Ücretsiz oyun oranı (tüm veri)
+    # 2. Ücretsiz oyun oranı %20'den küçük mü? (tüm veri, tek yönlü sol kuyruk)
     free_df = filter_for_proportion_test(df, target_col="is_free")
     free_successes = int(free_df["is_free"].astype(bool).sum())
 
-    # 3. Çok oyunculu vs. tek oyunculu oynanma süresi (0 dk ölçülmemiş kayıtlar hariç)
-    playtime = filter_for_independent_groups_test(
-        df,
-        group_col="is_multiplayer",
-        target_col="avg_playtime_forever",
-        positive_target_only=True,
-    )
-    multi = playtime.loc[playtime["is_multiplayer"] == 1, "avg_playtime_forever"]
-    single = playtime.loc[playtime["is_multiplayer"] == 0, "avg_playtime_forever"]
+    # 3. Ücretsiz (1) vs. ücretli (2) oyunlar: log(playtime) veya user_review_score (Welch)
+    if independent_metric == "user_review_score":
+        ind_df = filter_for_independent_groups_test(
+            df,
+            group_col="is_free",
+            target_col="user_review_score",
+        )
+        ind_free = ind_df.loc[ind_df["is_free"].astype(bool), "user_review_score"].to_numpy()
+        ind_paid = ind_df.loc[~ind_df["is_free"].astype(bool), "user_review_score"].to_numpy()
+        ind_desc = "Kullanıcı inceleme puanı (user_review_score): ücretsiz (1) vs. ücretli (2)"
+    elif independent_metric == "log_playtime":
+        ind_df = filter_for_independent_groups_test(
+            df,
+            group_col="is_free",
+            target_col="avg_playtime_forever",
+            positive_target_only=True,
+        )
+        ind_free = np.log(
+            ind_df.loc[ind_df["is_free"].astype(bool), "avg_playtime_forever"].to_numpy(dtype=float)
+        )
+        ind_paid = np.log(
+            ind_df.loc[~ind_df["is_free"].astype(bool), "avg_playtime_forever"].to_numpy(dtype=float)
+        )
+        ind_desc = "Log oynanma süresi ln(avg_playtime_forever): ücretsiz (1) vs. ücretli (2)"
+    else:
+        raise ValueError(
+            f"Geçersiz independent_metric={independent_metric!r}. "
+            "'log_playtime' veya 'user_review_score' olmalıdır."
+        )
 
     # 4. Metacritic vs. kullanıcı olumlu inceleme puanı (eşleştirilmiş)
     paired = filter_for_paired_metacritic_test(df)
 
-    # 5. Ücretli vs. ücretsiz oyunlarda "Çok Olumlu" oranı
-    vp = filter_for_proportion_test(df, target_col="is_very_positive", group_col="is_free")
-    paid_vp = vp.loc[~vp["is_free"].astype(bool), "is_very_positive"]
-    free_vp = vp.loc[vp["is_free"].astype(bool), "is_very_positive"]
+    # 5. İki örneklem oran z-testi: "Yüksek Puanlı / Çok Olumlu" (≥ 80) oranı
+    if two_prop_group == "has_dlc":
+        vp = filter_for_proportion_test(df, target_col="is_very_positive", group_col="has_dlc")
+        grp1_vp = vp.loc[vp["has_dlc"].astype(bool), "is_very_positive"]
+        grp2_vp = vp.loc[~vp["has_dlc"].astype(bool), "is_very_positive"]
+        two_prop_desc = "'Yüksek Puanlı' (≥ 80) oranı: DLC'li (1) vs. DLC'siz (2)"
+    elif two_prop_group == "is_free":
+        vp = filter_for_proportion_test(df, target_col="is_very_positive", group_col="is_free")
+        grp1_vp = vp.loc[vp["is_free"].astype(bool), "is_very_positive"]
+        grp2_vp = vp.loc[~vp["is_free"].astype(bool), "is_very_positive"]
+        two_prop_desc = "'Yüksek Puanlı' (≥ 80) oranı: ücretsiz (1) vs. ücretli (2)"
+    else:
+        raise ValueError(
+            f"Geçersiz two_prop_group={two_prop_group!r}. 'has_dlc' veya 'is_free' olmalıdır."
+        )
 
     return {
         "one_sample_t": {
             "kwargs": {
-                "data": paid["price_usd"].to_numpy(),
-                "mu0": mu0_price,
+                "data": metacritic["metacritic_score"].to_numpy(),
+                "mu0": mu0_metacritic,
                 "tail": tail_map["one_sample_t"],
             },
-            "n": int(len(paid)),
-            "description": "Ücretli oyunların fiyatı (price_usd > 0)",
+            "n": int(len(metacritic)),
+            "description": f"Metacritic puanı (metacritic_score > 0): ortalama > {mu0_metacritic:g} mi?",
         },
         "one_proportion_z": {
             "kwargs": {
@@ -512,16 +553,17 @@ def build_test_inputs(
                 "tail": tail_map["one_proportion_z"],
             },
             "n": int(len(free_df)),
-            "description": "Ücretsiz (is_free) oyunların oranı",
+            "description": f"Ücretsiz (is_free) oyunların oranı: %{p0_free * 100:g}'den küçük mü?",
         },
         "independent_two_sample_t": {
             "kwargs": {
-                "group1": multi.to_numpy(),
-                "group2": single.to_numpy(),
+                "group1": ind_free,
+                "group2": ind_paid,
                 "tail": tail_map["independent_two_sample_t"],
+                "equal_var": False,
             },
-            "n": int(len(multi) + len(single)),
-            "description": "Ortalama oynanma süresi: çok oyunculu (1) vs. tek oyunculu (2)",
+            "n": int(len(ind_free) + len(ind_paid)),
+            "description": ind_desc,
         },
         "paired_t": {
             "kwargs": {
@@ -534,14 +576,14 @@ def build_test_inputs(
         },
         "two_proportion_z": {
             "kwargs": {
-                "s1": int(paid_vp.sum()),
-                "n1": int(len(paid_vp)),
-                "s2": int(free_vp.sum()),
-                "n2": int(len(free_vp)),
+                "s1": int(grp1_vp.sum()),
+                "n1": int(len(grp1_vp)),
+                "s2": int(grp2_vp.sum()),
+                "n2": int(len(grp2_vp)),
                 "tail": tail_map["two_proportion_z"],
             },
             "n": int(len(vp)),
-            "description": "'Çok Olumlu' (≥ %80) oranı: ücretli (1) vs. ücretsiz (2)",
+            "description": two_prop_desc,
         },
     }
 
@@ -566,7 +608,7 @@ def run_all_validations(
     Args:
         df: Temizlenmiş veri; ``None`` ise ``data/processed/steam_cleaned.csv`` okunur.
         alphas: Karar verilecek anlamlılık düzeyleri.
-        **input_kwargs: ``build_test_inputs`` parametreleri (``mu0_price``, ``p0_free``, ``tails``).
+        **input_kwargs: ``build_test_inputs`` parametreleri (``mu0_metacritic``, ``p0_free``, ``independent_metric``, ``two_prop_group``, ``tails``).
     """
     data = load_cleaned_data() if df is None else df
     inputs = build_test_inputs(data, **input_kwargs)
