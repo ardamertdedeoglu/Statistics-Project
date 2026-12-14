@@ -150,6 +150,7 @@ def build_test_overview(results: dict[str, dict[str, Any]]) -> pd.DataFrame:
             ("mean1", "Ortalama (Grup 1)"),
             ("mean2", "Ortalama (Grup 2)"),
             ("mean_diff", "Ortalama Fark"),
+            ("d0", "d0"),
             ("p1_hat", "p̂1"),
             ("p2_hat", "p̂2"),
             ("p_pooled", "p̂ (birleştirilmiş)"),
@@ -197,6 +198,7 @@ def export_hypothesis(
     alpha: float,
     mu0: float,
     p0: float,
+    d0: float,
     independent_metric: str,
     two_prop_group: str,
     latex: bool,
@@ -207,6 +209,7 @@ def export_hypothesis(
         df,
         mu0_metacritic=mu0,
         p0_free=p0,
+        d0_paired=d0,
         independent_metric=independent_metric,
         two_prop_group=two_prop_group,
     )
@@ -245,6 +248,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--alpha", type=float, default=0.05, help="Tekli dağılım grafiklerinde α (varsayılan 0.05)")
     parser.add_argument("--mu0", type=float, default=76.0, help="Test 1: Metacritic puanı için μ0 (varsayılan 76)")
     parser.add_argument("--p0", type=float, default=0.20, help="Test 2: ücretsiz oyun oranı için p0 (varsayılan 0.20)")
+    parser.add_argument(
+        "--d0",
+        type=float,
+        default=7.0,
+        help="Test 4: bağımlı t-testi (kullanıcı − Metacritic) için hipotez farkı d0 (varsayılan 7)",
+    )
     parser.add_argument(
         "--independent-metric",
         choices=("log_playtime", "user_review_score"),
@@ -286,6 +295,7 @@ def main(argv: list[str] | None = None) -> int:
             alpha=args.alpha,
             mu0=args.mu0,
             p0=args.p0,
+            d0=args.d0,
             independent_metric=args.independent_metric,
             two_prop_group=args.two_prop_group,
             latex=latex,

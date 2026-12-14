@@ -417,11 +417,13 @@ def paired_sample_t_test(
     x2: Sequence[float] | np.ndarray | pd.Series,
     tail: str = "two-sided",
     alphas: Sequence[float] = DEFAULT_ALPHAS,
+    *,
+    d0: float = 0.0,
 ) -> dict[str, Any]:
     """Bağımlı iki örneklem (eşleştirilmiş) t-testi.
 
-    H0: μd = 0,  dᵢ = x1ᵢ - x2ᵢ
-    t = d̄ / (s_d / √n),  sd = n - 1
+    H0: μd = d0,  dᵢ = x1ᵢ - x2ᵢ
+    t = (d̄ - d0) / (s_d / √n),  sd = n - 1
 
     İki seriden herhangi birinde eksik olan çiftler birlikte atılır.
     """
@@ -439,7 +441,7 @@ def paired_sample_t_test(
     std_error = std_d / np.sqrt(n)
     _check_nonzero_se(std_error)
 
-    t_stat = mean_d / std_error
+    t_stat = (mean_d - float(d0)) / std_error
     return _build_result(
         test="paired_t",
         test_label="Bağımlı İki Örneklem (Eşleştirilmiş) t-Testi",
@@ -454,6 +456,7 @@ def paired_sample_t_test(
             "mean_x1": _sample_mean(a[mask]),
             "mean_x2": _sample_mean(b[mask]),
             "mean_diff": mean_d,
+            "d0": float(d0),
             "std_diff": std_d,
             "var_diff": var_d,
         },

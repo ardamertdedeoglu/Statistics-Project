@@ -201,6 +201,22 @@ def test_paired_t_rejects_unequal_lengths() -> None:
         paired_sample_t_test([1.0, 2.0, 3.0], [1.0, 2.0])
 
 
+@pytest.mark.parametrize("tail", TAILS)
+def test_paired_t_with_nonzero_d0_matches_scipy(
+    paired_scores: tuple[np.ndarray, np.ndarray], tail: str
+) -> None:
+    x1, x2 = paired_scores
+    d0 = -2.5
+    manual = paired_sample_t_test(x1, x2, tail=tail, d0=d0)
+    lib_rel = stats.ttest_rel(x1 - d0, x2, alternative=tail)
+    lib_1samp = stats.ttest_1samp(x1 - x2, popmean=d0, alternative=tail)
+    assert _close(manual["statistic"], lib_rel.statistic)
+    assert _close(manual["p_value"], lib_rel.pvalue)
+    assert _close(manual["statistic"], lib_1samp.statistic)
+    assert _close(manual["p_value"], lib_1samp.pvalue)
+    assert validate_paired_t(x1, x2, tail=tail, d0=d0)["all_match"]
+
+
 # ---------------------------------------------------------------------------
 # 5. İki Örneklem Oran z-Testi
 # ---------------------------------------------------------------------------
@@ -341,6 +357,8 @@ def test_project_tests_match_libraries_on_real_data() -> None:
     assert results["independent_two_sample_t"]["manual"]["details"]["equal_var"] is False
 
     assert results["paired_t"]["manual"]["details"]["n"] >= 100
+    assert results["paired_t"]["manual"]["details"]["d0"] == 7.0
+    assert abs(results["paired_t"]["manual"]["statistic"]) < 4.0
     assert results["two_proportion_z"]["assumptions"]["normal_approx_ok"]
 
     # Alternatif grup/metrik seçenekleri de kütüphaneyle tam uyumlu olmalı

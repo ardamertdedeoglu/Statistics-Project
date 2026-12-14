@@ -610,7 +610,7 @@ def plot_categorical_bar_or_pie(
             labels,
             counts,
             percentages,
-            title=f"{title} — Çubuk Grafiği",
+            title="Çubuk Grafiği (Frekans)",
             xlabel=xlabel,
             ylabel=ylabel,
             horizontal=horizontal,
@@ -620,10 +620,11 @@ def plot_categorical_bar_or_pie(
             ax_pie,
             labels,
             counts,
-            title=f"{title} — Pasta Grafiği",
+            title="Pasta Grafiği (Oransal Dağılım)",
             donut=donut,
             colors=colors,
         )
+        fig.suptitle(title, y=1.02)
     else:
         raise ValueError(f"Geçersiz chart_type={chart_type!r}. 'bar', 'pie' veya 'both' olmalıdır.")
 
@@ -961,7 +962,91 @@ def create_all_descriptive_figures(
         chart_type="both",
         save_path=(out_dir / "categorical_platforms.png") if out_dir else None,
     )
+    figures["categorical_has_dlc"] = plot_has_dlc_distribution(
+        dataset,
+        chart_type="both",
+        save_path=(out_dir / "categorical_has_dlc.png") if out_dir else None,
+    )
+    figures["transform_log_playtime"] = plot_log_playtime_transformation(
+        dataset,
+        save_path=(out_dir / "transform_log_playtime.png") if out_dir else None,
+    )
     return figures
+
+
+def plot_has_dlc_distribution(
+    df: pd.DataFrame,
+    *,
+    chart_type: ChartKind = "both",
+    figsize: tuple[float, float] | None = None,
+    save_path: str | Path | None = None,
+) -> Figure:
+    """``has_dlc`` (DLC içeren vs. DLC içermeyen oyunlar) için çubuk ve/veya pasta grafiği çizer."""
+    if "has_dlc" in df.columns:
+        flag = df["has_dlc"].astype(bool)
+    elif "dlc_count" in df.columns:
+        flag = pd.to_numeric(df["dlc_count"], errors="coerce").fillna(0) > 0
+    else:
+        raise KeyError("'has_dlc' veya 'dlc_count' sütunu veri setinde bulunamadı.")
+
+    mapped = flag.map({True: "DLC İçeren (has_dlc = 1)", False: "DLC İçermeyen (has_dlc = 0)"})
+    counts = mapped.value_counts().reindex(
+        ["DLC İçeren (has_dlc = 1)", "DLC İçermeyen (has_dlc = 0)"], fill_value=0
+    )
+    return plot_categorical_bar_or_pie(
+        counts,
+        chart_type=chart_type,
+        title="DLC İçeriğine Sahip Oyunların Dağılımı (has_dlc)",
+        xlabel="DLC Durumu",
+        ylabel="Oyun Sayısı",
+        horizontal=False,
+        figsize=figsize,
+        save_path=save_path,
+    )
+
+
+def plot_log_playtime_transformation(
+    df: pd.DataFrame,
+    *,
+    figsize: tuple[float, float] = (13.5, 4.8),
+    save_path: str | Path | None = None,
+) -> Figure:
+    """``avg_playtime_forever`` değişkeninin logaritma dönüşümü öncesi ve sonrası dağılımını karşılaştırır."""
+    apply_plot_theme()
+    if "avg_playtime_forever" not in df.columns:
+        raise KeyError("'avg_playtime_forever' sütunu veri setinde bulunamadı.")
+
+    raw_pt = pd.to_numeric(df["avg_playtime_forever"], errors="coerce").dropna()
+    pos_pt = raw_pt[raw_pt > 0]
+    log_pt = np.log(pos_pt)
+
+    fig, (ax_raw, ax_log) = plt.subplots(1, 2, figsize=figsize)
+
+    sns.histplot(pos_pt, bins=35, color=COLOR_PRIMARY, alpha=0.55, edgecolor="white", ax=ax_raw)
+    ax_raw.axvline(pos_pt.mean(), color=COLOR_MEAN, linestyle="--", lw=2.0, label=f"Ortalama: {pos_pt.mean():,.1f}")
+    ax_raw.axvline(pos_pt.median(), color=COLOR_MEDIAN, linestyle="-.", lw=2.0, label=f"Medyan: {pos_pt.median():,.1f}")
+    ax_raw.set_ylim(top=ax_raw.get_ylim()[1] * 1.24)
+    ax_raw.set_title(f"Ham Oynanma Süresi (Çarpıklık = {pos_pt.skew():.2f})")
+    ax_raw.set_xlabel("avg_playtime_forever (dk)")
+    ax_raw.set_ylabel("Oyun Sayısı")
+    ax_raw.legend(loc="upper right", frameon=True, facecolor="white")
+
+    sns.histplot(log_pt, bins=30, kde=True, color=COLOR_MEDIAN, alpha=0.5, edgecolor="white", ax=ax_log)
+    ax_log.axvline(log_pt.mean(), color=COLOR_MEAN, linestyle="--", lw=2.0, label=f"Ortalama: {log_pt.mean():.2f}")
+    ax_log.axvline(log_pt.median(), color=COLOR_PRIMARY, linestyle="-.", lw=2.0, label=f"Medyan: {log_pt.median():.2f}")
+    ax_log.set_ylim(top=ax_log.get_ylim()[1] * 1.24)
+    ax_log.set_title(f"Log Dönüşümlü Oynanma Süresi (Çarpıklık = {log_pt.skew():.2f})")
+    ax_log.set_xlabel("ln(avg_playtime_forever)")
+    ax_log.set_ylabel("Oyun Sayısı")
+    ax_log.legend(loc="upper right", frameon=True, facecolor="white")
+
+    fig.suptitle(
+        f"Veri Dönüşümü Etkisi: avg_playtime_forever > 0 (n = {len(pos_pt):,})",
+        y=1.02,
+    )
+    fig.tight_layout()
+    _save_figure(fig, save_path)
+    return fig
 
 
 # ===========================================================================

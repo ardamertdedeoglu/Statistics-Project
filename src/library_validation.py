@@ -312,12 +312,19 @@ def library_independent_t(
     }
 
 
-def library_paired_t(x1: ArrayLike, x2: ArrayLike, tail: str = "two-sided") -> dict[str, Any]:
-    """``scipy.stats.ttest_rel`` ile bağımlı iki örneklem t-testi."""
+def library_paired_t(
+    x1: ArrayLike, x2: ArrayLike, tail: str = "two-sided", *, d0: float = 0.0
+) -> dict[str, Any]:
+    """``scipy.stats.ttest_rel`` ile bağımlı iki örneklem t-testi (H0: μd = d0)."""
     a, b = _clean_pairs(x1, x2)
-    result = stats.ttest_rel(a, b, alternative=normalize_tail(tail))
+    result = stats.ttest_rel(a - float(d0), b, alternative=normalize_tail(tail))
+    func_label = (
+        "scipy.stats.ttest_rel"
+        if d0 == 0.0
+        else f"scipy.stats.ttest_rel (d0={d0:g})"
+    )
     return {
-        "function": "scipy.stats.ttest_rel",
+        "function": func_label,
         "statistic": float(result.statistic),
         "p_value": float(result.pvalue),
         "df": _scipy_df(result) if _scipy_df(result) is not None else float(a.size - 1),
@@ -411,13 +418,14 @@ def validate_paired_t(
     x2: ArrayLike,
     tail: str = "two-sided",
     *,
+    d0: float = 0.0,
     alphas: Sequence[float] = DEFAULT_ALPHAS,
     rtol: float = DEFAULT_RTOL,
     atol: float = DEFAULT_ATOL,
 ) -> dict[str, Any]:
     """Bağımlı t-testi doğrulaması; varsayım kontrolü fark serisi (d) üzerinde yapılır."""
-    manual = paired_sample_t_test(x1, x2, tail, alphas)
-    library = library_paired_t(x1, x2, tail)
+    manual = paired_sample_t_test(x1, x2, tail, alphas, d0=d0)
+    library = library_paired_t(x1, x2, tail, d0=d0)
     a, b = _clean_pairs(x1, x2)
     assumptions = check_sample_size_and_shape(a - b, "Fark serisi (d)")
     return _package("paired_t", manual, library, assumptions, rtol=rtol, atol=atol)
@@ -450,6 +458,7 @@ def build_test_inputs(
     *,
     mu0_metacritic: float = 76.0,
     p0_free: float = 0.20,
+    d0_paired: float = 7.0,
     independent_metric: str = "log_playtime",
     two_prop_group: str = "has_dlc",
     tails: dict[str, str] | None = None,
@@ -462,8 +471,8 @@ def build_test_inputs(
     2. Tek örneklem oran z-testi (sol kuyruk): Ücretsiz oyun oranı %20'den küçük mü?
     3. Bağımsız iki örneklem Welch t-testi (çift yönlü): Ücretsiz vs. ücretli oyunların
        ``log(playtime)`` (veya ``user_review_score``) ortalamaları farklı mı?
-    4. Bağımlı iki örneklem t-testi (çift yönlü): Aynı oyun için ``metacritic_score`` ile
-       ``user_review_score`` arasında fark var mı?
+    4. Bağımlı iki örneklem t-testi (çift yönlü, H0: μd = 7): Aynı oyun için kullanıcı
+       puanı ile Metacritic puanı arasındaki ortalama fark 7 puandan farklı mı?
     5. İki örneklem oran z-testi (çift yönlü): DLC içeren (``has_dlc``) oyunlarda yüksek
        puanlı (≥ 80) oranı, DLC içermeyenlerden farklı mı? (isteğe bağlı ``is_free``)
 
@@ -543,7 +552,7 @@ def build_test_inputs(
                 "tail": tail_map["one_sample_t"],
             },
             "n": int(len(metacritic)),
-            "description": f"Metacritic puanı (metacritic_score > 0): ortalama > {mu0_metacritic:g} mi?",
+            "description": f"Metacritic puanı (metacritic_score > 0): ortalama {mu0_metacritic:g} puanından büyük mü?",
         },
         "one_proportion_z": {
             "kwargs": {
@@ -567,12 +576,15 @@ def build_test_inputs(
         },
         "paired_t": {
             "kwargs": {
-                "x1": paired["metacritic_score"].to_numpy(),
-                "x2": paired["user_review_score"].to_numpy(),
+                "x1": paired["user_review_score"].to_numpy(),
+                "x2": paired["metacritic_score"].to_numpy(),
                 "tail": tail_map["paired_t"],
+                "d0": d0_paired,
             },
             "n": int(len(paired)),
-            "description": "Metacritic puanı (1) vs. kullanıcı olumlu inceleme puanı (2)",
+            "description": (
+                f"Kullanıcı puanı (1) − Metacritic puanı (2): ortalama fark {d0_paired:g} puandan farklı mı?"
+            ),
         },
         "two_proportion_z": {
             "kwargs": {
@@ -608,7 +620,7 @@ def run_all_validations(
     Args:
         df: Temizlenmiş veri; ``None`` ise ``data/processed/steam_cleaned.csv`` okunur.
         alphas: Karar verilecek anlamlılık düzeyleri.
-        **input_kwargs: ``build_test_inputs`` parametreleri (``mu0_metacritic``, ``p0_free``, ``independent_metric``, ``two_prop_group``, ``tails``).
+        **input_kwargs: ``build_test_inputs`` parametreleri (``mu0_metacritic``, ``p0_free``, ``d0_paired``, ``independent_metric``, ``two_prop_group``, ``tails``).
     """
     data = load_cleaned_data() if df is None else df
     inputs = build_test_inputs(data, **input_kwargs)
