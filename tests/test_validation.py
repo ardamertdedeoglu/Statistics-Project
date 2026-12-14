@@ -345,11 +345,11 @@ def test_project_tests_match_libraries_on_real_data() -> None:
     assert {"α = 0.01", "α = 0.05", "α = 0.10"} <= set(matrix.columns)
 
     # Örneklem büyüklükleri 100 gözlem şartını ve normal yaklaşım koşullarını sağlamalı
-    assert results["one_sample_t"]["manual"]["details"]["mu0"] == 76.0
+    assert results["one_sample_t"]["manual"]["details"]["mu0"] == 75.0
     assert results["one_sample_t"]["manual"]["tail"] == "greater"
     assert results["one_sample_t"]["manual"]["details"]["n"] >= 100
 
-    assert results["one_proportion_z"]["manual"]["details"]["p0"] == 0.20
+    assert results["one_proportion_z"]["manual"]["details"]["p0"] == 0.50
     assert results["one_proportion_z"]["manual"]["tail"] == "less"
     assert results["one_proportion_z"]["assumptions"]["normal_approx_ok"]
 
@@ -357,8 +357,7 @@ def test_project_tests_match_libraries_on_real_data() -> None:
     assert results["independent_two_sample_t"]["manual"]["details"]["equal_var"] is False
 
     assert results["paired_t"]["manual"]["details"]["n"] >= 100
-    assert results["paired_t"]["manual"]["details"]["d0"] == 7.0
-    assert abs(results["paired_t"]["manual"]["statistic"]) < 4.0
+    assert results["paired_t"]["manual"]["details"]["d0"] == 0.0
     assert results["two_proportion_z"]["assumptions"]["normal_approx_ok"]
 
     # Alternatif grup/metrik seçenekleri de kütüphaneyle tam uyumlu olmalı

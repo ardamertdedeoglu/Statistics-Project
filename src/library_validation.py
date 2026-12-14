@@ -456,23 +456,24 @@ def validate_two_proportion_z(
 def build_test_inputs(
     df: pd.DataFrame,
     *,
-    mu0_metacritic: float = 76.0,
-    p0_free: float = 0.20,
-    d0_paired: float = 7.0,
+    mu0_metacritic: float = 75.0,
+    p0_free: float = 0.50,
+    d0_paired: float = 0.0,
     independent_metric: str = "log_playtime",
     two_prop_group: str = "has_dlc",
     tails: dict[str, str] | None = None,
 ) -> dict[str, dict[str, Any]]:
     """Beş araştırma sorusunun test girdilerini ``preprocessing`` filtreleriyle hazırlar.
 
-    Varsayılan test senaryoları (``total_reviews > 1000`` temiz veri seti için dengeli
-    test istatistikleri ve α = 0.01 / 0.05 / 0.10 karar çeşitliliği verecek şekilde):
-    1. Tek örneklem t-testi (sağ kuyruk): Metacritic ortalaması 76'dan büyük mü?
-    2. Tek örneklem oran z-testi (sol kuyruk): Ücretsiz oyun oranı %20'den küçük mü?
+    Varsayılan test senaryoları (eşik değerleri veri incelenmeden, dış referanslara göre
+    önceden belirlenmiştir; karar çeşitliliği için ayarlanmamıştır):
+    1. Tek örneklem t-testi (sağ kuyruk): Metacritic ortalaması 75'ten (Metacritic 'genel olarak
+       olumlu' alt sınırı) büyük mü?
+    2. Tek örneklem oran z-testi (sol kuyruk): Ücretsiz oyun oranı %50'den (çoğunluk sınırı) küçük mü?
     3. Bağımsız iki örneklem Welch t-testi (çift yönlü): Ücretsiz vs. ücretli oyunların
        ``log(playtime)`` (veya ``user_review_score``) ortalamaları farklı mı?
-    4. Bağımlı iki örneklem t-testi (çift yönlü, H0: μd = 7): Aynı oyun için kullanıcı
-       puanı ile Metacritic puanı arasındaki ortalama fark 7 puandan farklı mı?
+    4. Bağımlı iki örneklem t-testi (çift yönlü, H0: μd = 0): Aynı oyun için kullanıcı
+       puanı ile Metacritic puanı arasında ortalama fark var mı?
     5. İki örneklem oran z-testi (çift yönlü): DLC içeren (``has_dlc``) oyunlarda yüksek
        puanlı (≥ 80) oranı, DLC içermeyenlerden farklı mı? (isteğe bağlı ``is_free``)
 
@@ -488,10 +489,10 @@ def build_test_inputs(
     if tails:
         tail_map.update({k: normalize_tail(v) for k, v in tails.items()})
 
-    # 1. Metacritic puanı > 76 mı? (tek yönlü, sağ kuyruk)
+    # 1. Metacritic puanı > 75 mi? (tek yönlü, sağ kuyruk)
     metacritic = filter_valid_metacritic(df)
 
-    # 2. Ücretsiz oyun oranı %20'den küçük mü? (tüm veri, tek yönlü sol kuyruk)
+    # 2. Ücretsiz oyun oranı %50'den küçük mü? (tüm veri, tek yönlü sol kuyruk)
     free_df = filter_for_proportion_test(df, target_col="is_free")
     free_successes = int(free_df["is_free"].astype(bool).sum())
 

@@ -22,10 +22,10 @@
 
 | # | Test | Araştırma Sorusu | Yön | $n$ | İstatistik | $p$-Değeri | $\alpha = 0.01 / 0.05 / 0.10$ |
 | :-: | :--- | :--- | :--- | :---: | :---: | :---: | :--- |
-| 1 | **Tek Örneklem Ortalama t** | Metacritic ortalaması 76'dan büyük mü? | Sağ kuyruk ($>$) | `476` | `t = 2.5532` | `0.0055` | Red / Red / Red |
-| 2 | **Tek Örneklem Oran z** | Ücretsiz oyun oranı %20'den küçük mü? | Sol kuyruk ($<$) | `1183` | `z = -1.3519` | `0.0882` | Reddedilemez / Reddedilemez / **Red** |
+| 1 | **Tek Örneklem Ortalama t** | Metacritic puanı bulunan oyunlarda ortalama puan 75'ten (Metacritic "genel olarak olumlu" alt sınırı) büyük mü? | Sağ kuyruk ($>$) | `476` | `t = 4.8903` | `6.9×10⁻⁷` | Red / Red / Red |
+| 2 | **Tek Örneklem Oran z** | Ücretsiz oyun oranı %50'den (çoğunluk sınırı) küçük mü? | Sol kuyruk ($<$) | `1183` | `z = -21.7184` | `< 10⁻¹⁰⁰` | Red / Red / Red |
 | 3 | **Bağımsız İki Örneklem Welch t** | Ücretsiz ve ücretli oyunların $\ln(\text{avg\_playtime\_forever})$ ortalamaları farklı mı? | Çift yönlü ($\neq$) | `198 / 963` | `t = -0.4064` | `0.6848` | Reddedilemez / Reddedilemez / Reddedilemez |
-| 4 | **Bağımlı İki Örneklem t** | Aynı oyun için kullanıcı puanı − Metacritic farkı 7 puandan farklı mı? | Çift yönlü ($\neq$) | `476` | `t = 2.0165` | `0.0443` | Reddedilemez / **Red** / **Red** |
+| 4 | **Bağımlı İki Örneklem t** | Aynı oyun için kullanıcı puanı − Metacritic farkı 0'dan farklı mı? | Çift yönlü ($\neq$) | `476` | `t = 17.3968` | `8.3×10⁻⁵³` | Red / Red / Red |
 | 5 | **İki Örneklem Oran z** | DLC içeren oyunlarda yüksek puanlı ($\ge 80$) oranı DLC'sizlerden farklı mı? | Çift yönlü ($\neq$) | `672 / 511` | `z = 2.1044` | `0.0353` | Reddedilemez / **Red** / **Red** |
 
 ---

@@ -103,9 +103,9 @@ def get_scenario_metadata(
     key: str,
     *,
     tail: str | None = None,
-    mu0_metacritic: float = 76.0,
-    p0_free: float = 0.20,
-    d0_paired: float = 7.0,
+    mu0_metacritic: float = 75.0,
+    p0_free: float = 0.50,
+    d0_paired: float = 0.0,
     independent_metric: str = "log_playtime",
     two_prop_group: str = "has_dlc",
 ) -> dict[str, Any]:
@@ -120,20 +120,22 @@ def get_scenario_metadata(
             "short_name": "Tek Örneklem t",
             "tail": t_norm,
             "research_question": (
-                f"Popüler Steam oyunlarının (toplam inceleme > 1000) ortalama Metacritic "
+                f"Metacritic puanı bulunan popüler Steam oyunlarının (toplam inceleme > 1000) ortalama Metacritic "
                 f"eleştirmen puanı {mu0_metacritic:g} puanından {verb}?"
             ),
             "h0_latex": rf"H_0: \mu {h0_op} {mu0_metacritic:g}",
             "h1_latex": rf"H_1: \mu {h1_op} {mu0_metacritic:g}",
-            "h0_text": f"Popüler Steam oyunlarının ortalama Metacritic puanı {mu0_metacritic:g} değerine eşittir (veya yönün tersindedir).",
-            "h1_text": f"Popüler Steam oyunlarının ortalama Metacritic puanı {mu0_metacritic:g} puanından {stmt}.",
+            "h0_text": f"Metacritic puanı bulunan popüler Steam oyunlarının ortalama Metacritic puanı {mu0_metacritic:g} değerine eşittir (veya yönün tersindedir).",
+            "h1_text": f"Metacritic puanı bulunan popüler Steam oyunlarının ortalama Metacritic puanı {mu0_metacritic:g} puanından {stmt}.",
             "formula_latex": r"t = \frac{\bar{x} - \mu_0}{s / \sqrt{n}}, \quad \text{sd} = n - 1",
             "test_rationale": (
                 "Tek bir nicel değişkenin (metacritic_score) kitle ortalaması belirli bir eşik "
                 f"değeriyle (μ₀ = {mu0_metacritic:g}) karşılaştırılmaktadır. Kitle standart sapması (σ) "
                 "bilinmediği ve örneklem standart sapması (s) kullanıldığı için z-testi yerine "
                 "Tek Örneklem Ortalama t-Testi seçilmiştir. Örneklem büyüklüğü n ≥ 30 olduğundan "
-                "Merkezi Limit Teoremi (CLT) gereği örneklem ortalaması yaklaşık normal dağılır."
+                "Merkezi Limit Teoremi (CLT) gereği örneklem ortalaması yaklaşık normal dağılır. "
+                "Varsayılan μ₀ = 75, Metacritic'in oyunlar için 'genel olarak olumlu' (yeşil) "
+                "bandının alt sınırıdır; veriden bağımsız, önceden belirlenmiş bir referanstır."
             ),
             "variables_used": "metacritic_score (nicel, 0–100; geçerli Metacritic puanına sahip alt küme)",
         }
@@ -161,7 +163,8 @@ def get_scenario_metadata(
                 "İkili (Bernoulli) kategorik bir değişkenin (is_free: Ücretsiz / Ücretli) kitle "
                 f"oranı sabit bir referans oranla (p₀ = {p0_free:g}) karşılaştırılmaktadır. "
                 "n·p₀ ≥ 10 ve n·(1 − p₀) ≥ 10 normal yaklaşım koşulları sağlandığından "
-                "Tek Örneklem Oran z-Testi uygulanmıştır."
+                "Tek Örneklem Oran z-Testi uygulanmıştır. Varsayılan p₀ = 0.50, 'ücretsiz oyunlar "
+                "çoğunluk mu?' sorusunun doğal referansıdır ve veriden bağımsız seçilmiştir."
             ),
             "variables_used": "is_free (ikili kategorik; tüm temiz veri seti)",
         }
@@ -353,8 +356,8 @@ def interpret_test_result(
         n = int(details["n"])
         if reject:
             return (
-                f"n = {n} geçerli oyunda ortalama Metacritic puanı {mean_val:.2f} olarak ölçülmüştür. "
-                f"t = {stat:.4f} ve p = {p_text} < {alpha:.2f} olduğundan H₀ reddedilir: popüler Steam "
+                f"Metacritic puanı bulunan n = {n} oyunda ortalama puan {mean_val:.2f} olarak ölçülmüştür. "
+                f"t = {stat:.4f} ve p = {p_text} < {alpha:.2f} olduğundan H₀ reddedilir: Metacritic puanı bulunan popüler Steam "
                 f"oyunlarının ortalama eleştirmen puanının {mu0:g} eşiğinden istatistiksel olarak "
                 f"anlamlı düzeyde {tail_adj} olduğu sonucuna varılır."
             )
@@ -453,9 +456,9 @@ def run_scenario_suite(
     df: pd.DataFrame | None = None,
     *,
     alphas: Sequence[float] = DEFAULT_ALPHAS,
-    mu0_metacritic: float = 76.0,
-    p0_free: float = 0.20,
-    d0_paired: float = 7.0,
+    mu0_metacritic: float = 75.0,
+    p0_free: float = 0.50,
+    d0_paired: float = 0.0,
     independent_metric: str = "log_playtime",
     two_prop_group: str = "has_dlc",
     tails: dict[str, str] | None = None,

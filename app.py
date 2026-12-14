@@ -115,14 +115,14 @@ def _render_sidebar(n_rows: int) -> dict:
         "Test 1 — Metacritic eşiği (μ₀)",
         min_value=50.0,
         max_value=95.0,
-        value=76.0,
+        value=75.0,
         step=0.5,
     )
     p0_free = st.sidebar.slider(
         "Test 2 — Ücretsiz oyun oranı eşiği (p₀)",
         min_value=0.05,
         max_value=0.50,
-        value=0.20,
+        value=0.50,
         step=0.01,
         format="%.2f",
     )
@@ -138,7 +138,7 @@ def _render_sidebar(n_rows: int) -> dict:
         "Test 4 — Bağımlı t-testi fark eşiği (d₀)",
         min_value=0.0,
         max_value=15.0,
-        value=7.0,
+        value=0.0,
         step=0.5,
         help="d = user_review_score − metacritic_score",
     )

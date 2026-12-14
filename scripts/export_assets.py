@@ -9,7 +9,7 @@ Arayüzden ekran görüntüsü almak yerine ``src/`` modüllerini doğrudan ça�
 Kullanım (proje kök dizininde):
     python scripts/export_assets.py
     python scripts/export_assets.py --alpha 0.10
-    python scripts/export_assets.py --mu0 76 --p0 0.20 --skip-descriptive
+    python scripts/export_assets.py --mu0 75 --p0 0.50 --skip-descriptive
 """
 
 from __future__ import annotations
@@ -246,13 +246,13 @@ def export_preprocessing_summary(tables_dir: Path) -> list[Path]:
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Rapor grafik ve tablolarını outputs/ altına üretir.")
     parser.add_argument("--alpha", type=float, default=0.05, help="Tekli dağılım grafiklerinde α (varsayılan 0.05)")
-    parser.add_argument("--mu0", type=float, default=76.0, help="Test 1: Metacritic puanı için μ0 (varsayılan 76)")
-    parser.add_argument("--p0", type=float, default=0.20, help="Test 2: ücretsiz oyun oranı için p0 (varsayılan 0.20)")
+    parser.add_argument("--mu0", type=float, default=75.0, help="Test 1: Metacritic puanı için μ0 (varsayılan 75)")
+    parser.add_argument("--p0", type=float, default=0.50, help="Test 2: ücretsiz oyun oranı için p0 (varsayılan 0.50)")
     parser.add_argument(
         "--d0",
         type=float,
-        default=7.0,
-        help="Test 4: bağımlı t-testi (kullanıcı − Metacritic) için hipotez farkı d0 (varsayılan 7)",
+        default=0.0,
+        help="Test 4: bağımlı t-testi (kullanıcı − Metacritic) için hipotez farkı d0 (varsayılan 0)",
     )
     parser.add_argument(
         "--independent-metric",
