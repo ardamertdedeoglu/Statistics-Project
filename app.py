@@ -20,6 +20,7 @@ from src.descriptive_stats import (  # noqa: E402
     compute_descriptive_summary,
     detect_iqr_outliers,
     format_summary_for_report,
+    interpret_numeric_distribution,
 )
 from src.library_validation import (  # noqa: E402
     build_decision_matrix,
@@ -39,6 +40,7 @@ from src.preprocessing import (  # noqa: E402
 from src.scenarios import (  # noqa: E402
     DATASET_METADATA,
     SCENARIO_ORDER,
+    format_rejection_region,
     run_scenario_suite,
 )
 from src.visualizations import (  # noqa: E402
@@ -164,7 +166,10 @@ def _render_sidebar(n_rows: int) -> dict:
 def _render_tab_dataset(df: pd.DataFrame, summary: dict) -> None:
     """Sekme 1: Veri seti tanıtımı, ön işleme özeti ve temiz veri önizlemesi."""
     st.subheader(DATASET_METADATA["title"])
-    st.write(DATASET_METADATA["source_description"])
+    st.markdown(
+        f"{DATASET_METADATA['source_description']}  \n"
+        f"**Veri Seti Erişim Bağlantısı:** [{DATASET_METADATA['source_url']}]({DATASET_METADATA['source_url']})"
+    )
     st.info(DATASET_METADATA["preprocessing_notes"])
 
     c1, c2, c3, c4 = st.columns(4)
@@ -274,6 +279,7 @@ def _render_tab_descriptive(df: pd.DataFrame) -> None:
         )
 
     _render_fig(plot_numeric_distribution(df, selected_var, scale=scale_choice))
+    st.info(interpret_numeric_distribution(df, selected_var))
 
     with st.expander("Oynanma Süresi Logaritma Dönüşümü Karşılaştırması (Test 3 Varsayım Desteği)"):
         st.caption(
@@ -393,15 +399,34 @@ def _render_tab_hypothesis(df: pd.DataFrame, params: dict) -> None:
     else:
         st.write(f"- {assumptions['note']}")
 
-    # Adım 6-10: Sayısal Sonuçlar ve Karar
+    # Adım 6-10: Sayısal Sonuçlar, Ret Bölgesi ve Karar
     st.divider()
     symbol = "t" if manual["distribution"] == "t" else "z"
+    rej_region_text = format_rejection_region(
+        decision_entry["critical_values"], manual["tail"], manual["distribution"]
+    )
+    st.markdown(
+        f"**6. Anlamlılık Düzeyi:** `α = {alpha:.2f}`  |  "
+        f"**8. Ret Bölgesi:** `{rej_region_text}`"
+    )
     m1, m2, m3, m4, m5 = st.columns(5)
-    m1.metric(f"Test İstatistiği ({symbol}_hesap)", f"{manual['statistic']:.4f}")
-    m2.metric(f"Kritik Değer ({symbol}_kritik)", _format_critical_values(decision_entry["critical_values"]))
-    m3.metric("p-Değeri", _format_p_value(manual["p_value"]))
+    m1.metric(f"7. Test İstatistiği ({symbol}_hesap)", f"{manual['statistic']:.4f}")
+    m2.metric(f"8. Kritik Değer ({symbol}_kritik)", _format_critical_values(decision_entry["critical_values"]))
+    m3.metric("9. p-Değeri", _format_p_value(manual["p_value"]))
     m4.metric("Serbestlik Derecesi", "-" if manual["df"] is None else f"{manual['df']:.2f}")
-    m5.metric(f"Karar (α = {alpha:.2f})", decision_entry["decision"])
+    m5.metric(f"10. Karar (α = {alpha:.2f})", decision_entry["decision"])
+
+    crit_rule_text = (
+        f"{symbol}_hesap = {manual['statistic']:.4f} ret bölgesinde ({rej_region_text})"
+        if decision_entry["reject"]
+        else f"{symbol}_hesap = {manual['statistic']:.4f} ret bölgesi dışında ({rej_region_text})"
+    )
+    p_cmp = "<" if manual["p_value"] < alpha else "≥"
+    st.caption(
+        f"**10. Karar Doğrulaması:** Kritik değer yöntemi ({crit_rule_text}) ve "
+        f"p-değeri yöntemi (`p = {_format_p_value(manual['p_value'])} {p_cmp} α = {alpha:.2f}`) "
+        f"aynı sonucu vermektedir → **{decision_entry['decision']}**."
+    )
 
     # Teorik dağılım grafiği
     _render_fig(

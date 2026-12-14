@@ -347,6 +347,43 @@ def format_summary_for_report(
     return formatted
 
 
+def interpret_numeric_distribution(df: pd.DataFrame, column: str) -> str:
+    """Seçilen nicel değişkenin dağılım şeklini (simetrik/çarpık) ve aykırı değer varlığını yorumlar."""
+    summary = compute_descriptive_summary(df, columns=[column], include_outliers=True)
+    row = summary.loc[column]
+    label = VARIABLE_LABELS_TR.get(column, column)
+    n = int(row["n"])
+    mean_v = float(row["mean"])
+    med_v = float(row["median"])
+    skew_v = float(row["skewness"])
+    iqr_v = float(row["iqr"])
+    out_cnt = int(row["outlier_count"])
+    out_pct = float(row["outlier_pct"])
+
+    if abs(skew_v) < 0.5:
+        shape_desc = "yaklaşık simetrik"
+    elif skew_v >= 1.0:
+        shape_desc = "belirgin biçimde sağa (pozitif) çarpık"
+    elif skew_v > 0.0:
+        shape_desc = "hafif sağa (pozitif) çarpık"
+    elif skew_v <= -1.0:
+        shape_desc = "belirgin biçimde sola (negatif) çarpık"
+    else:
+        shape_desc = "hafif sola (negatif) çarpık"
+
+    comp = "büyüktür" if mean_v > med_v else ("küçüktür" if mean_v < med_v else "eşittir")
+    outlier_note = (
+        f"1.5×IQR kuralına göre {out_cnt} aykırı değer (%{out_pct:.2f}) tespit edilmiştir."
+        if out_cnt > 0
+        else "1.5×IQR sınırları dışında aykırı değer bulunmamaktadır."
+    )
+    return (
+        f"**{label}** (n = {n:,}): Çarpıklık katsayısı {skew_v:.2f} olduğundan dağılım "
+        f"**{shape_desc}** yapıdadır. Ortalama ({mean_v:,.2f}), medyandan ({med_v:,.2f}) {comp}; "
+        f"çeyrekler açıklığı IQR = {iqr_v:,.2f}'dir. {outlier_note}"
+    )
+
+
 def run_descriptive_analysis(
     cleaned_csv_path: str | Path | None = None,
     *,

@@ -33,9 +33,9 @@ DATASET_METADATA: dict[str, Any] = {
     "title": "Steam Top Games 2026 Veri Seti",
     "raw_file": "data/raw/steam_top_games_2026.csv",
     "cleaned_file": "data/processed/steam_cleaned.csv",
+    "source_url": "https://www.kaggle.com/datasets/patelris/steam-top-1495-games-dataset",
     "source_description": (
-        "Steam Store API ve SteamSpy verilerinden derlenen popüler Steam oyunları veri seti "
-        "(teslim öncesi Kaggle/açık erişim bağlantısı rapor ve README'de belirtilmelidir)."
+        "Steam Store API ve SteamSpy verilerinden derlenen popüler Steam oyunları veri seti."
     ),
     "preprocessing_notes": (
         f"Ham veri setindeki tekrarlı kayıtlar, kaldırılmış/yer tutucu isimli oyunlar, "
@@ -58,12 +58,28 @@ DATASET_METADATA: dict[str, Any] = {
     ],
 }
 
-_TAIL_SYMBOLS: dict[str, tuple[str, str, str]] = {
-    # tail -> (H0 sembolü, H1 sembolü, Türkçe ifade)
-    "two-sided": ("=", r"\neq", "farklı mıdır"),
-    "greater": (r"\leq", ">", "büyük müdür"),
-    "less": (r"\geq", "<", "küçük müdür"),
+_TAIL_SYMBOLS: dict[str, tuple[str, str, str, str, str]] = {
+    # tail -> (H0 sembolü, H1 sembolü, soru ifadesi, olumlu bildirim, karşılaştırma sıfatı)
+    "two-sided": ("=", r"\neq", "farklı mıdır", "farklıdır", "farklı"),
+    "greater": (r"\leq", ">", "büyük müdür", "büyüktür", "büyük"),
+    "less": (r"\geq", "<", "küçük müdür", "küçüktür", "küçük"),
 }
+
+
+def format_rejection_region(
+    critical_values: tuple[float, ...],
+    tail: str,
+    distribution: str,
+) -> str:
+    """Kritik değer(ler) ve kuyruk yönüne göre ret bölgesi eşitsizliğini metin olarak döndürür."""
+    symbol = "t" if distribution == "t" else "z"
+    t_norm = normalize_tail(tail)
+    if t_norm == "two-sided":
+        c = critical_values[1]
+        return f"{symbol} ≤ -{c:.4f} veya {symbol} ≥ {c:.4f} (|{symbol}| ≥ {c:.4f})"
+    if t_norm == "greater":
+        return f"{symbol} ≥ {critical_values[0]:.4f}"
+    return f"{symbol} ≤ {critical_values[0]:.4f}"
 
 
 def _find_decision_for_alpha(result: dict[str, Any], alpha: float) -> dict[str, Any]:
@@ -96,7 +112,7 @@ def get_scenario_metadata(
     """Seçilen hipotez testi için 11 adımlık raporlama ve arayüz meta verilerini döndürür."""
     if key == "one_sample_t":
         t_norm = normalize_tail(tail or "greater")
-        h0_op, h1_op, verb = _TAIL_SYMBOLS[t_norm]
+        h0_op, h1_op, verb, stmt, _ = _TAIL_SYMBOLS[t_norm]
         return {
             "key": key,
             "number": 1,
@@ -109,8 +125,8 @@ def get_scenario_metadata(
             ),
             "h0_latex": rf"H_0: \mu {h0_op} {mu0_metacritic:g}",
             "h1_latex": rf"H_1: \mu {h1_op} {mu0_metacritic:g}",
-            "h0_text": f"Popüler Steam oyunlarının ortalama Metacritic puanı {mu0_metacritic:g} değerinden farklı değildir / bu sınırı aşmaz.",
-            "h1_text": f"Popüler Steam oyunlarının ortalama Metacritic puanı {mu0_metacritic:g} puanından {verb.replace('müdür', 'tür').replace('mıdır', 'dır')}.",
+            "h0_text": f"Popüler Steam oyunlarının ortalama Metacritic puanı {mu0_metacritic:g} değerine eşittir (veya yönün tersindedir).",
+            "h1_text": f"Popüler Steam oyunlarının ortalama Metacritic puanı {mu0_metacritic:g} puanından {stmt}.",
             "formula_latex": r"t = \frac{\bar{x} - \mu_0}{s / \sqrt{n}}, \quad \text{sd} = n - 1",
             "test_rationale": (
                 "Tek bir nicel değişkenin (metacritic_score) kitle ortalaması belirli bir eşik "
@@ -124,7 +140,7 @@ def get_scenario_metadata(
 
     if key == "one_proportion_z":
         t_norm = normalize_tail(tail or "less")
-        h0_op, h1_op, verb = _TAIL_SYMBOLS[t_norm]
+        h0_op, h1_op, verb, stmt, _ = _TAIL_SYMBOLS[t_norm]
         pct_text = f"%{p0_free * 100:g}"
         return {
             "key": key,
@@ -139,7 +155,7 @@ def get_scenario_metadata(
             "h0_latex": rf"H_0: p {h0_op} {p0_free:g}",
             "h1_latex": rf"H_1: p {h1_op} {p0_free:g}",
             "h0_text": f"Ücretsiz oyun oranı p₀ = {p0_free:g} ({pct_text}) eşiğine eşit veya bu yönün tersindedir.",
-            "h1_text": f"Ücretsiz oyun oranı {pct_text} değerinden {verb.replace('müdür', 'tür').replace('mıdır', 'dır')}.",
+            "h1_text": f"Ücretsiz oyun oranı {pct_text} değerinden {stmt}.",
             "formula_latex": r"z = \frac{\hat{p} - p_0}{\sqrt{\frac{p_0(1 - p_0)}{n}}}, \quad \hat{p} = \frac{x}{n}",
             "test_rationale": (
                 "İkili (Bernoulli) kategorik bir değişkenin (is_free: Ücretsiz / Ücretli) kitle "
@@ -152,7 +168,7 @@ def get_scenario_metadata(
 
     if key == "independent_two_sample_t":
         t_norm = normalize_tail(tail or "two-sided")
-        h0_op, h1_op, verb = _TAIL_SYMBOLS[t_norm]
+        h0_op, h1_op, verb, stmt, _ = _TAIL_SYMBOLS[t_norm]
         if independent_metric == "log_playtime":
             metric_tr = "log dönüşümlü ortalama oynanma süresi (ln(avg_playtime_forever))"
             extra_note = (
@@ -173,12 +189,14 @@ def get_scenario_metadata(
             "tail": t_norm,
             "research_question": (
                 f"Ücretsiz (Grup 1) ve ücretli (Grup 2) Steam oyunlarının {metric_tr} "
-                f"ortalamaları birbirinden {verb}?"
+                f"ortalaması ücretli oyunlara göre {verb}?"
+                if t_norm != "two-sided"
+                else f"Ücretsiz (Grup 1) ve ücretli (Grup 2) Steam oyunlarının {metric_tr} ortalamaları birbirinden {verb}?"
             ),
             "h0_latex": rf"H_0: \mu_1 - \mu_2 {h0_op} 0",
             "h1_latex": rf"H_1: \mu_1 - \mu_2 {h1_op} 0",
-            "h0_text": f"Ücretsiz ve ücretli oyunların {metric_tr} ortalamaları arasında fark yoktur.",
-            "h1_text": f"Ücretsiz ve ücretli oyunların {metric_tr} ortalamaları arasında istatistiksel fark vardır.",
+            "h0_text": f"Ücretsiz ve ücretli oyunların {metric_tr} ortalamaları arasında fark yoktur (veya yönün tersindedir).",
+            "h1_text": f"Ücretsiz oyunların {metric_tr} ortalaması ücretli oyunlarınkinden {stmt}.",
             "formula_latex": (
                 r"t = \frac{\bar{x}_1 - \bar{x}_2}{\sqrt{\frac{s_1^2}{n_1} + \frac{s_2^2}{n_2}}}, \quad "
                 r"\text{sd} = \frac{(s_1^2/n_1 + s_2^2/n_2)^2}{\frac{(s_1^2/n_1)^2}{n_1-1} + \frac{(s_2^2/n_2)^2}{n_2-1}}"
@@ -196,12 +214,12 @@ def get_scenario_metadata(
 
     if key == "paired_t":
         t_norm = normalize_tail(tail or "two-sided")
-        h0_op, h1_op, verb = _TAIL_SYMBOLS[t_norm]
+        h0_op, h1_op, verb, stmt, _ = _TAIL_SYMBOLS[t_norm]
         d0_str = f"{d0_paired:g}"
         q_text = (
             "Aynı oyun için kullanıcı inceleme puanı (user_review_score) ile Metacritic eleştirmen "
             "puanı (metacritic_score) arasında anlamlı bir fark var mıdır?"
-            if d0_paired == 0.0
+            if d0_paired == 0.0 and t_norm == "two-sided"
             else (
                 f"Aynı oyun için kullanıcı inceleme puanı ile Metacritic eleştirmen puanı arasındaki "
                 f"ortalama fark (d = kullanıcı − Metacritic) {d0_str} puanından {verb}?"
@@ -225,8 +243,8 @@ def get_scenario_metadata(
             "research_question": q_text,
             "h0_latex": rf"H_0: \mu_d {h0_op} {d0_str} \quad (d_i = \text{{user}}_i - \text{{metacritic}}_i)",
             "h1_latex": rf"H_1: \mu_d {h1_op} {d0_str}",
-            "h0_text": f"Aynı oyunlarda kullanıcı puanı ile Metacritic puanı arasındaki ortalama fark {d0_str} puana eşittir.",
-            "h1_text": f"Aynı oyunlarda kullanıcı puanı ile Metacritic puanı arasındaki ortalama fark {d0_str} puandan {verb.replace('müdür', 'tür').replace('mıdır', 'dır')}.",
+            "h0_text": f"Aynı oyunlarda kullanıcı puanı ile Metacritic puanı arasındaki ortalama fark {d0_str} puana eşittir (veya yönün tersindedir).",
+            "h1_text": f"Aynı oyunlarda kullanıcı puanı ile Metacritic puanı arasındaki ortalama fark {d0_str} puandan {stmt}.",
             "formula_latex": r"t = \frac{\bar{d} - d_0}{s_d / \sqrt{n}}, \quad d_i = x_{1i} - x_{2i}, \quad \text{sd} = n - 1",
             "test_rationale": (
                 "Aynı gözlem birimi (aynı oyun) üzerinde ortak 0–100 ölçeğinde ölçülmüş iki bağımlı "
@@ -240,12 +258,12 @@ def get_scenario_metadata(
 
     if key == "two_proportion_z":
         t_norm = normalize_tail(tail or "two-sided")
-        h0_op, h1_op, verb = _TAIL_SYMBOLS[t_norm]
+        h0_op, h1_op, verb, stmt, _ = _TAIL_SYMBOLS[t_norm]
         if two_prop_group == "has_dlc":
-            g1_label, g2_label = "DLC içeren (has_dlc = 1)", "DLC içermeyen (has_dlc = 0)"
+            g1_cap, g2_label = "DLC içeren (has_dlc = 1)", "DLC içermeyen (has_dlc = 0)"
             vars_used = "has_dlc (grup: DLC'li vs. DLC'siz) ve is_very_positive (user_review_score ≥ 80)"
         else:
-            g1_label, g2_label = "ücretsiz (is_free = True)", "ücretli (is_free = False)"
+            g1_cap, g2_label = "Ücretsiz (is_free = True)", "ücretli (is_free = False)"
             vars_used = "is_free (grup: Ücretsiz vs. Ücretli) ve is_very_positive (user_review_score ≥ 80)"
         return {
             "key": key,
@@ -254,13 +272,13 @@ def get_scenario_metadata(
             "short_name": "İki Örneklem Oran z",
             "tail": t_norm,
             "research_question": (
-                f"{g1_label.capitalize()} oyunlarda 'Yüksek Puanlı / Çok Olumlu' (≥ %80) olma oranı, "
+                f"{g1_cap} oyunlarda 'Yüksek Puanlı / Çok Olumlu' (≥ %80) olma oranı, "
                 f"{g2_label} oyunlardaki orandan {verb}?"
             ),
             "h0_latex": rf"H_0: p_1 - p_2 {h0_op} 0",
             "h1_latex": rf"H_1: p_1 - p_2 {h1_op} 0",
-            "h0_text": f"{g1_label.capitalize()} ve {g2_label} oyunların 'Yüksek Puanlı (≥ 80)' oranları eşittir.",
-            "h1_text": f"{g1_label.capitalize()} ve {g2_label} oyunların 'Yüksek Puanlı (≥ 80)' oranları birbirinden {verb.replace('müdür', 'tür').replace('mıdır', 'dır')}.",
+            "h0_text": f"{g1_cap} ve {g2_label} oyunların 'Yüksek Puanlı (≥ 80)' oranları eşittir (veya yönün tersindedir).",
+            "h1_text": f"{g1_cap} oyunların 'Yüksek Puanlı (≥ 80)' oranı {g2_label} oyunlardakinden {stmt}.",
             "formula_latex": (
                 r"z = \frac{\hat{p}_1 - \hat{p}_2}{\sqrt{\hat{p}(1 - \hat{p})\left(\frac{1}{n_1} + \frac{1}{n_2}\right)}}, "
                 r"\quad \hat{p} = \frac{s_1 + s_2}{n_1 + n_2}"
@@ -327,6 +345,7 @@ def interpret_test_result(
     stat = float(manual["statistic"])
     p_val = float(manual["p_value"])
     p_text = f"{p_val:.4f}" if p_val >= 1e-4 else f"{p_val:.2e}"
+    _, _, _, _, tail_adj = _TAIL_SYMBOLS[manual["tail"]]
 
     if key == "one_sample_t":
         mean_val = float(details["mean"])
@@ -337,12 +356,12 @@ def interpret_test_result(
                 f"n = {n} geçerli oyunda ortalama Metacritic puanı {mean_val:.2f} olarak ölçülmüştür. "
                 f"t = {stat:.4f} ve p = {p_text} < {alpha:.2f} olduğundan H₀ reddedilir: popüler Steam "
                 f"oyunlarının ortalama eleştirmen puanının {mu0:g} eşiğinden istatistiksel olarak "
-                f"anlamlı düzeyde ayrıştığı (yüksek olduğu) sonucuna varılır."
+                f"anlamlı düzeyde {tail_adj} olduğu sonucuna varılır."
             )
         return (
             f"n = {n} oyunda ortalama Metacritic puanı {mean_val:.2f} olmasına karşın "
             f"t = {stat:.4f} ve p = {p_text} ≥ {alpha:.2f} olduğundan H₀ reddedilemez: ortalamanın "
-            f"{mu0:g} eşiğinden farklı/büyük olduğuna dair yeterli istatistiksel kanıt yoktur."
+            f"{mu0:g} eşiğinden {tail_adj} olduğuna dair yeterli istatistiksel kanıt yoktur."
         )
 
     if key == "one_proportion_z":
@@ -355,13 +374,13 @@ def interpret_test_result(
                 f"n = {n} oyun içinde {succ} ücretsiz oyun (p̂ = %{p_hat * 100:.2f}) gözlenmiştir. "
                 f"z = {stat:.4f} ve p = {p_text} < {alpha:.2f} olduğundan H₀ reddedilir: popüler Steam "
                 f"oyunlarındaki ücretsiz oyun oranının %{p0 * 100:g} referansından istatistiksel olarak "
-                f"anlamlı biçimde ayrıştığı (düşük olduğu) görülür."
+                f"anlamlı biçimde {tail_adj} olduğu görülür."
             )
         return (
             f"n = {n} oyun içinde {succ} ücretsiz oyun (p̂ = %{p_hat * 100:.2f}) gözlenmiştir. "
             f"z = {stat:.4f} ve p = {p_text} ≥ {alpha:.2f} olduğundan α = {alpha:.2f} düzeyinde H₀ "
-            f"reddedilemez: örneklemdeki %{p_hat * 100:.2f} oranı %{p0 * 100:g} eşiğine karşı kesin "
-            f"bir sapma kanıtı sunmamaktadır."
+            f"reddedilemez: örneklemdeki %{p_hat * 100:.2f} oranı %{p0 * 100:g} eşiğinden {tail_adj} "
+            f"olduğuna dair kesin bir kanıt sunmamaktadır."
         )
 
     if key == "independent_two_sample_t":
@@ -375,9 +394,9 @@ def interpret_test_result(
         if reject:
             return (
                 f"Ücretsiz oyunların (n₁ = {n1}, ort = {m1:.2f}) ve ücretli oyunların "
-                f"(n₂ = {n2}, ort = {m2:.2f}) {metric_name} karşılaştırmasında t = {stat:.4f}, "
-                f"p = {p_text} < {alpha:.2f} bulunduğundan H₀ reddedilir; iki fiyatlandırma modeli "
-                f"arasında istatistiksel olarak anlamlı bir ortalama farkı vardır."
+                f"(n₂ = {n2}, ort = {m2:.2f}) {metric_name} karşılaştırmasında Welch t = {stat:.4f}, "
+                f"p = {p_text} < {alpha:.2f} bulunduğundan H₀ reddedilir; ücretsiz oyunların ortalaması "
+                f"ücretli oyunlardan istatistiksel olarak anlamlı düzeyde {tail_adj} bulunmuştur."
             )
         return (
             f"Ücretsiz oyunların (n₁ = {n1}, ort = {m1:.2f}) ve ücretli oyunların "
@@ -397,13 +416,13 @@ def interpret_test_result(
                 f"ortalaması {m2:.2f} olup ortalama fark d̄ = {mdiff:.2f} puandır. H₀: μ_d = {d0:g} "
                 f"testinde t = {stat:.4f}, p = {p_text} < {alpha:.2f} elde edildiğinden H₀ reddedilir: "
                 f"kullanıcıların eleştirmenlere kıyasla verdiği ekstra puan farkı {d0:g} puandan "
-                f"istatistiksel olarak anlamlı düzeyde farklıdır (yaklaşık {mdiff:.2f} puan)."
+                f"istatistiksel olarak anlamlı düzeyde {tail_adj} (ortalama {mdiff:.2f} puan) bulunmuştur."
             )
         return (
             f"n = {n} eşleştirilmiş oyunda ortalama fark d̄ = {mdiff:.2f} puan (kullanıcı {m1:.2f} "
             f"vs. Metacritic {m2:.2f}) olup H₀: μ_d = {d0:g} için t = {stat:.4f}, p = {p_text} ≥ {alpha:.2f} "
-            f"bulunmuştur. α = {alpha:.2f} düzeyinde H₀ reddedilemez; farkın {d0:g} puan civarında "
-            f"olduğu hipotezi veriyle uyumludur."
+            f"bulunmuştur. α = {alpha:.2f} düzeyinde H₀ reddedilemez; farkın {d0:g} puandan {tail_adj} "
+            f"olduğuna dair yeterli kanıt yoktur."
         )
 
     if key == "two_proportion_z":
@@ -418,8 +437,8 @@ def interpret_test_result(
             return (
                 f"Yüksek puanlı (≥ %80) oranı {g1_name} %{p1 * 100:.2f} (n₁ = {n1}), "
                 f"{g2_name} %{p2 * 100:.2f} (n₂ = {n2}) bulunmuştur. z = {stat:.4f} ve "
-                f"p = {p_text} < {alpha:.2f} olduğundan H₀ reddedilir: iki grubun yüksek kullanıcı "
-                f"memnuniyeti oranları arasında istatistiksel olarak anlamlı bir fark vardır."
+                f"p = {p_text} < {alpha:.2f} olduğundan H₀ reddedilir: birinci gruptaki oran "
+                f"ikinci gruptakinden istatistiksel olarak anlamlı düzeyde {tail_adj} bulunmuştur."
             )
         return (
             f"Yüksek puanlı (≥ %80) oranı {g1_name} %{p1 * 100:.2f} (n₁ = {n1}), "
@@ -488,6 +507,7 @@ def run_scenario_suite(
 __all__ = [
     "DATASET_METADATA",
     "SCENARIO_ORDER",
+    "format_rejection_region",
     "get_scenario_metadata",
     "get_all_scenarios",
     "interpret_alpha_sensitivity",

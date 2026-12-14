@@ -8,7 +8,7 @@
 
 - **Ham Veri:** `data/raw/steam_top_games_2026.csv` (`1,495` gözlem, `29` sütun)
 - **Temiz Veri:** `data/processed/steam_cleaned.csv` (`1,183` gözlem, `34` sütun)
-- **Veri Seti Erişim Bağlantısı:** *(Teslim öncesi Kaggle / açık veri kaynağının tam bağlantısını buraya ekleyiniz.)*
+- **Veri Seti Erişim Bağlantısı:** *https://www.kaggle.com/datasets/patelris/steam-top-1495-games-dataset*
 
 Ön işleme hattı (`src/preprocessing.py`):
 1. Veri tiplerini standartlaştırır (`release_date` → `datetime`, mantıksal/sayısal sütunlar, yer tutucu temizliği).
